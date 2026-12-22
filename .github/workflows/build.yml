@@ -55,7 +55,8 @@ jobs:
         run: |
           curl -sSfL -o uv.zip "$UV_URL"
           echo "$UV_SHA256  uv.zip" | sha256sum -c -
-          mkdir uvbin && unzip -q uv.zip -d uvbin && ./uvbin/uv.exe --version
+          pwsh -NoProfile -Command "Expand-Archive -Path uv.zip -DestinationPath uvbin"
+          ./uvbin/uv.exe --version
 
       - name: Python 3.12 with the pinned packages
         if: env.SKIP != '1'
