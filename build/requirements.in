@@ -1,0 +1,7 @@
+# The Tajweed Checker's Python packages (Rahl, Memorize). quran-transcript stays at 0.6.4: from 0.7 its MappingPos
+# changed and the checker's reference() stops working. PyTorch stays below 2.16 (released 17 December 2026).
+torch>=2.7,<2.16
+transformers>=4.55,<5
+quran-muaalem==0.2.2
+quran-transcript==0.6.4
+numpy>=2.2.6

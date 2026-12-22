@@ -1,0 +1,88 @@
+# Builds a release of the Tajweed Checker's files for Rahl for Windows (see README.md and build/build_release.py):
+# Python 3.12 with the pinned packages, the Quran Muaalem model, tried together, then published with a manifest.
+name: Build the Tajweed Checker's files
+
+on:
+  push:
+    branches: [main]
+    paths: ['build/**', '.github/workflows/build.yml']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (Rahl downloads from the tag it knows)'
+        default: 'v1'
+      replace:
+        description: 'Replace the release if this tag already exists'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.inputs.tag || 'v1' }}
+  UV_URL: https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-pc-windows-msvc.zip
+  UV_SHA256: 4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is this release already there?
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if [ "${{ github.event.inputs.replace }}" = "true" ]; then
+              gh release delete "$TAG" --yes --cleanup-tag
+            else
+              echo "Release $TAG is already published; run this by hand with 'replace' ticked to build it again."
+              echo "SKIP=1" >> "$GITHUB_ENV"
+            fi
+          fi
+
+      - name: uv (a pinned release, checked against its SHA-256)
+        if: env.SKIP != '1'
+        shell: bash
+        run: |
+          curl -sSfL -o uv.zip "$UV_URL"
+          echo "$UV_SHA256  uv.zip" | sha256sum -c -
+          mkdir uvbin && unzip -q uv.zip -d uvbin && ./uvbin/uv.exe --version
+
+      - name: Python 3.12 with the pinned packages
+        if: env.SKIP != '1'
+        shell: bash
+        run: |
+          ./uvbin/uv.exe python install 3.12 --install-dir pybuild
+          PYDIR=$(ls -d pybuild/cpython-3.12.*-windows-x86_64-none | head -1)
+          "$PYDIR/python.exe" -VV
+          ./uvbin/uv.exe pip install --python "$PYDIR/python.exe" --break-system-packages -r build/requirements.txt
+          echo "PYDIR=$PYDIR" >> "$GITHUB_ENV"
+
+      - name: The model, tried with the Python, and the release's files
+        if: env.SKIP != '1'
+        shell: bash
+        env:
+          HF_HUB_DISABLE_TELEMETRY: '1'
+          PYTHONUTF8: '1'
+        run: |
+          "$PYDIR/python.exe" build/build_release.py --pydir "$PYDIR" --out release --version "${TAG#v}"
+          ls -la release
+
+      - name: Publish the release
+        if: env.SKIP != '1'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" release/* --title "Tajweed Checker files ($TAG)" --notes-file release/NOTES.md --latest
+          # NOTES.md was only for the description
+          gh release delete-asset "$TAG" NOTES.md --yes || true
